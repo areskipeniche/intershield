@@ -64,7 +64,7 @@ Adapte os exemplos às definições já existentes na aplicação. Uma conta sem
 
 ### AuditLog
 
-O pacote registra seu model de usuário como provider do Shield. Esse model combina o `UserModel` do Shield com os hooks de auditoria do AuditLog e usa a entidade de usuário auditável fornecida pelo AuditLog.
+O pacote registra seu model de usuário como provider do Shield. Esse model combina o `UserModel` do Shield com os hooks de auditoria do AuditLog e usa a entidade de usuário auditável fornecida pelo AuditLog. Leituras da tabela de usuários não são auditadas pelo provider do Shield: a resolução do ator pelo AuditLog consulta o próprio usuário e registrar essa leitura causaria recursão. As operações de gravação e mudanças de associação continuam cobertas.
 
 Para habilitar eventos de autenticação e mudanças de associação, configure `app/Config/AuditLog.php`:
 
@@ -106,6 +106,10 @@ Use chaves com até 100 caracteres, começando por uma letra e contendo letras, 
 As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
 
 ## Histórico de versões
+
+### v1.0.1
+
+- Evita recursão na resolução do ator do AuditLog ao não auditar leituras feitas pelo provider de usuários do Shield.
 
 ### v1.0.0
 
