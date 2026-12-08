@@ -2,45 +2,49 @@
 
 declare(strict_types=1);
 
-namespace App\Controllers;
+namespace AreskiPeniche\InterShield\Controllers;
 
-use App\Models\UserMetadataModel;
+use AreskiPeniche\InterShield\Models\UserMetadataModel;
 use CodeIgniter\Controller;
 use CodeIgniter\Shield\Entities\User;
-use CodeIgniter\Shield\Models\UserModel;
+use AreskiPeniche\InterShield\Models\AuditableUserModel as UserModel;
 
 class ShieldAdmin extends Controller
 {
-    private function guard(): void
+    private function guard(): ?string
     {
         $user = auth()->user();
         if ($user === null) {
             redirect()->to('/login')->with('error', 'Faça login para continuar.')->send();
             exit;
         }
-        if (! $user->can('admin.access')) {
-            throw \CodeIgniter\HTTP\Exceptions\HTTPException::forForbidden('Acesso administrativo necessário.');
-        }
+        if (! $user->can('admin.access')) return $this->forbidden();
+        return null;
+    }
+
+    private function forbidden(): string
+    {
+        service('response')->setStatusCode(403);
+        return view('AreskiPeniche\\InterShield\\Views\\shield_admin\\forbidden');
     }
 
     private function page(string $title, string $content, array $data = []): string
     {
-        $this->guard();
-        return view('shield_admin/layout', ['title' => $title, 'content' => $content, ...$data]);
+        return view('AreskiPeniche\\InterShield\\Views\\shield_admin\\layout', ['title' => $title, 'content' => $content, ...$data]);
     }
 
     public function index(): string { return $this->users(); }
 
     public function profile(): string
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $user = auth()->user();
-        return $this->page('Meu perfil', 'shield_admin/profile', ['user' => $user, 'metadata' => model(UserMetadataModel::class)->valuesFor($user->id)]);
+        return $this->page('Meu perfil', 'AreskiPeniche\\InterShield\\Views\\shield_admin\\profile', ['user' => $user, 'metadata' => model(UserMetadataModel::class)->valuesFor($user->id)]);
     }
 
     public function saveProfile()
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $user = auth()->user();
         $user->fill(['username' => trim((string) $this->request->getPost('username'))]);
         $model = model(UserModel::class);
@@ -51,18 +55,18 @@ class ShieldAdmin extends Controller
 
     public function users(): string
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $users = model(UserModel::class)->withIdentities()->withGroups()->orderBy('id', 'DESC')->paginate(20);
-        return $this->page('Usuários', 'shield_admin/users', ['users' => $users, 'pager' => model(UserModel::class)->pager]);
+        return $this->page('Usuários', 'AreskiPeniche\\InterShield\\Views\\shield_admin\\users', ['users' => $users, 'pager' => model(UserModel::class)->pager]);
     }
 
     public function editUser(?int $id = null): string
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $model = model(UserModel::class);
         $user = $id === null ? new User() : $model->withIdentities()->withGroups()->withPermissions()->find($id);
-        if ($user === null) throw \CodeIgniter\HTTP\Exceptions\HTTPException::forPageNotFound();
-        return $this->page($id ? 'Editar usuário' : 'Novo usuário', 'shield_admin/user_form', [
+        if ($user === null) throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        return $this->page($id ? 'Editar usuário' : 'Novo usuário', 'AreskiPeniche\\InterShield\\Views\\shield_admin\\user_form', [
             'user' => $user,
             'groups' => array_keys(config('AuthGroups')->groups),
             'permissions' => array_keys(config('AuthGroups')->permissions),
@@ -72,7 +76,7 @@ class ShieldAdmin extends Controller
 
     public function saveUser()
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $id = $this->request->getPost('id');
         $model = model(UserModel::class);
         $email = trim((string) $this->request->getPost('email'));
@@ -87,7 +91,7 @@ class ShieldAdmin extends Controller
             $user = $model->find($model->getInsertID());
         } else {
             $user = $model->withIdentities()->withGroups()->withPermissions()->find((int) $id);
-            if ($user === null) throw \CodeIgniter\HTTP\Exceptions\HTTPException::forPageNotFound();
+            if ($user === null) throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
             $user->fill($data);
             $user->setEmail($email);
             $password = (string) $this->request->getPost('password');
@@ -102,9 +106,9 @@ class ShieldAdmin extends Controller
 
     public function toggleUser(int $id)
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         $user = model(UserModel::class)->find($id);
-        if ($user === null) throw \CodeIgniter\HTTP\Exceptions\HTTPException::forPageNotFound();
+        if ($user === null) throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         if ((int) $user->active === 1) $user->active = 0; else $user->active = 1;
         model(UserModel::class)->save($user);
         return redirect()->back()->with('message', 'Status atualizado.');
@@ -112,7 +116,7 @@ class ShieldAdmin extends Controller
 
     public function deleteUser(int $id)
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         if ((string) auth()->user()->id === (string) $id) return redirect()->back()->with('error', 'Não é possível excluir a própria conta.');
         model(UserModel::class)->delete($id);
         return redirect()->to('/admin/shield/users')->with('message', 'Usuário excluído.');
@@ -120,13 +124,13 @@ class ShieldAdmin extends Controller
 
     public function access(): string
     {
-        $this->guard();
-        return $this->page('Grupos e permissões', 'shield_admin/access', ['groups' => config('AuthGroups')->groups, 'permissions' => config('AuthGroups')->permissions, 'matrix' => config('AuthGroups')->matrix]);
+        if ($denied = $this->guard()) return $denied;
+        return $this->page('Grupos e permissões', 'AreskiPeniche\\InterShield\\Views\\shield_admin\\access', ['groups' => config('AuthGroups')->groups, 'permissions' => config('AuthGroups')->permissions, 'matrix' => config('AuthGroups')->matrix]);
     }
 
     public function saveGroups()
     {
-        $this->guard();
+        if ($denied = $this->guard()) return $denied;
         return redirect()->back()->with('error', 'Grupos e permissões disponíveis são definidos em app/Config/AuthGroups.php; edite a configuração para preservar a fonte oficial do Shield.');
     }
 }

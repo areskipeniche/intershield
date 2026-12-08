@@ -1,69 +1,119 @@
-# CodeIgniter 4 Application Starter
+# InterShield
 
-## What is CodeIgniter?
+Interface administrativa para o [CodeIgniter Shield](https://github.com/codeigniter4/shield), com integração ao [AuditLog](https://github.com/areskipeniche/ci4-auditlog).
 
-CodeIgniter is a PHP full-stack web framework that is light, fast, flexible and secure.
-More information can be found at the [official site](https://codeigniter.com).
+O InterShield reúne em uma interface Bootstrap as tarefas comuns de administração de contas e permissões do Shield. A autorização continua usando os grupos e as permissões oficiais configurados no Shield.
 
-This repository holds a composer-installable app starter.
-It has been built from the
-[development repository](https://github.com/codeigniter4/CodeIgniter4).
+## Recursos
 
-More information about the plans for version 4 can be found in [CodeIgniter 4](https://forum.codeigniter.com/forumdisplay.php?fid=28) on the forums.
+- Página de perfil para o usuário autenticado.
+- Listagem paginada de usuários cadastrados.
+- Criação, edição e exclusão de usuários, incluindo nome de usuário, e-mail e senha.
+- Ativação e desativação de contas.
+- Atribuição de grupos e permissões individuais aos usuários.
+- Visualização dos grupos, permissões e matriz de autorização configurados no Shield.
+- Campos adicionais de perfil armazenados em `user_metadata`, sem alterar as tabelas de autenticação do Shield.
+- Interface responsiva baseada em Bootstrap 5 e Bootstrap Icons.
+- Páginas amigáveis para acesso não autorizado, com resposta HTTP 403.
+- Integração com o AuditLog para registrar operações de usuário e alterações de grupos/permissões.
 
-You can read the [user guide](https://codeigniter.com/user_guide/)
-corresponding to the latest version of the framework.
+> Os grupos, as permissões disponíveis e a matriz de autorização são definidos pelo Shield em `Config\AuthGroups`. O InterShield exibe essas definições e permite atribuir as opções existentes às contas. Para cadastrar ou remover definições, altere a configuração do Shield.
 
-## Installation & updates
+## Requisitos
 
-`composer create-project codeigniter4/appstarter` then `composer update` whenever
-there is a new release of the framework.
+- PHP 8.2 ou superior.
+- CodeIgniter 4.7 ou superior.
+- CodeIgniter Shield 1.5 ou superior.
+- `areskipeniche/ci4-auditlog` 1.0 ou superior.
+- Banco de dados configurado na aplicação.
 
-When updating, check the release notes to see if there are any changes you might need to apply
-to your `app` folder. The affected files can be copied or merged from
-`vendor/codeigniter4/framework/app`.
+## Instalação
 
-## Setup
+Quando o pacote estiver publicado no Packagist, instale-o na raiz da aplicação CodeIgniter:
 
-Copy `env` to `.env` and tailor for your app, specifically the baseURL
-and any database settings.
+```bash
+composer require areskipeniche/intershield
+php spark migrate --all
+```
 
-## Important Change with index.php
+O Shield e o AuditLog são instalados como dependências. O comando de migração executa as migrações pendentes dos pacotes descobertos, incluindo a criação da tabela `user_metadata`. As migrações do Shield devem estar habilitadas e ser executadas para que a tabela de usuários exista.
 
-`index.php` is no longer in the root of the project! It has been moved inside the *public* folder,
-for better security and separation of components.
+O CodeIgniter descobre as rotas, a migração e o registrador do InterShield automaticamente quando `Config\Modules::$discoverInComposer` está habilitado (padrão do framework). Não copie os arquivos do pacote para `app/`.
 
-This means that you should configure your web server to "point" to your project's *public* folder, and
-not to the project root. A better practice would be to configure a virtual host to point there. A poor practice would be to point your web server to the project root and expect to enter *public/...*, as the rest of your logic and the
-framework are exposed.
+## Configuração
 
-**Please** read the user guide for a better explanation of how CI4 works!
+### Permissão administrativa
 
-## Repository Management
+Todas as rotas do módulo ficam sob `/admin/shield` e exigem que o usuário esteja autenticado e tenha a permissão `admin.access`.
 
-We use GitHub issues, in our main repository, to track **BUGS** and to track approved **DEVELOPMENT** work packages.
-We use our [forum](http://forum.codeigniter.com) to provide SUPPORT and to discuss
-FEATURE REQUESTS.
+Declare essa permissão em `app/Config/AuthGroups.php` e conceda-a ao grupo administrativo na matriz do Shield. Por exemplo:
 
-This repository is a "distribution" one, built by our release preparation script.
-Problems with it can be raised on our forum, or as issues in the main repository.
+```php
+public array $permissions = [
+    'admin.access' => 'Acessar a administração do Shield',
+    // Outras permissões da aplicação...
+];
 
-## Server Requirements
+public array $matrix = [
+    'admin' => ['admin.access'],
+    // Outros grupos...
+];
+```
 
-PHP version 8.2 or higher is required, with the following extensions installed:
+Adapte os exemplos às definições já existentes na aplicação. Uma conta sem essa permissão verá a página de acesso negado do InterShield.
 
-- [intl](http://php.net/manual/en/intl.requirements.php)
-- [mbstring](http://php.net/manual/en/mbstring.installation.php)
+### AuditLog
 
-> [!WARNING]
-> - The end of life date for PHP 7.4 was November 28, 2022.
-> - The end of life date for PHP 8.0 was November 26, 2023.
-> - The end of life date for PHP 8.1 was December 31, 2025.
-> - If you are still using below PHP 8.2, you should upgrade immediately.
-> - The end of life date for PHP 8.2 will be December 31, 2026.
+O pacote registra seu model de usuário como provider do Shield. Esse model combina o `UserModel` do Shield com os hooks de auditoria do AuditLog e usa a entidade de usuário auditável fornecida pelo AuditLog.
 
-Additionally, make sure that the following extensions are enabled in your PHP:
+Para habilitar eventos de autenticação e mudanças de associação, configure `app/Config/AuditLog.php`:
 
-- json (enabled by default - don't turn it off)
-- [mysqlnd](http://php.net/manual/en/mysqlnd.install.php) if you plan to use MySQL
-- [libcurl](http://php.net/manual/en/curl.requirements.php) if you plan to use the HTTP\CURLRequest library
+```php
+$this->shieldAuditEvents = [
+    'login',
+    'logout',
+    'failedLogin',
+    'register',
+    'groupChanges',
+    'permissionChanges',
+];
+```
+
+Os nomes de eventos disponíveis são `login`, `logout`, `failedLogin`, `register`, `groupChanges` e `permissionChanges`. Consulte a documentação do AuditLog para configurar o ator, as ações habilitadas, a conexão e as políticas de retenção. Campos sensíveis, como senhas e tokens, são excluídos dos snapshots pelo AuditLog por padrão.
+
+### Campos adicionais de perfil
+
+O InterShield armazena campos extras em `user_metadata` com as colunas `user_id`, `meta_key` e `meta_value`. Para integrar novos campos aos formulários, estenda as views do pacote na aplicação. O model `AreskiPeniche\InterShield\Models\UserMetadataModel` disponibiliza:
+
+```php
+$metadata = model(UserMetadataModel::class)->valuesFor($userId);
+model(UserMetadataModel::class)->syncFor($userId, ['department' => 'Financeiro']);
+```
+
+Use chaves com até 100 caracteres, começando por uma letra e contendo letras, números, `_`, `.`, ou `-`. Não armazene segredos em metadados de perfil.
+
+## Rotas
+
+| Caminho | Função |
+| --- | --- |
+| `/admin/shield` | Lista de usuários |
+| `/admin/shield/profile` | Perfil do usuário autenticado |
+| `/admin/shield/users` | Lista paginada de usuários |
+| `/admin/shield/users/new` | Cadastro de usuário |
+| `/admin/shield/users/{id}` | Edição de usuário |
+| `/admin/shield/access` | Grupos, permissões e matriz definidos no Shield |
+
+As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
+
+## Histórico de versões
+
+### v1.0.0
+
+- Primeira versão do InterShield para CodeIgniter 4.
+- Adiciona perfil e administração paginada de usuários do Shield.
+- Inclui criação, edição, exclusão, ativação e desativação de contas.
+- Permite atribuir grupos e permissões individuais configurados no Shield.
+- Exibe a configuração de grupos, permissões e matriz de autorização.
+- Cria armazenamento `user_metadata` para campos extras de perfil.
+- Usa Bootstrap 5 e Bootstrap Icons, com página de acesso negado HTTP 403.
+- Integra o model de usuário ao AuditLog para auditoria de operações e associações do Shield.

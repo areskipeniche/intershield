@@ -443,7 +443,7 @@ class Auth extends ShieldAuth
      *
      * @var class-string<UserModel>
      */
-    public string $userProvider = UserModel::class;
+    public string $userProvider = \AreskiPeniche\InterShield\Models\AuditableUserModel::class;
 
     /**
      * Returns the URL that a user should be redirected

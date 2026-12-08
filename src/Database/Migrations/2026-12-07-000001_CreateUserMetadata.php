@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Database\Migrations;
+namespace AreskiPeniche\InterShield\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
 
@@ -19,8 +19,11 @@ class CreateUserMetadata extends Migration
             'updated_at' => ['type' => 'DATETIME', 'null' => true],
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addKey(['user_id', 'meta_key'], true);
-        $this->forge->addForeignKey('user_id', 'users', 'id', 'CASCADE', 'CASCADE');
+        // The auto-increment id is the only primary key. Keep this composite
+        // key unique so each user can have one value per metadata key.
+        $this->forge->addKey(['user_id', 'meta_key'], false, true);
+        $usersTable = config('Auth')->tables['users'] ?? 'users';
+        $this->forge->addForeignKey('user_id', $usersTable, 'id', 'CASCADE', 'CASCADE');
         $this->forge->createTable('user_metadata', true);
     }
 

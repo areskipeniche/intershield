@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Models;
+namespace AreskiPeniche\InterShield\Models;
 
 use CodeIgniter\Model;
 
