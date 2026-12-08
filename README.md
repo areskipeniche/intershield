@@ -11,6 +11,7 @@ O InterShield reúne em uma interface Bootstrap as tarefas comuns de administra�
 - Criação, edição e exclusão de usuários, incluindo nome de usuário, e-mail e senha.
 - Ativação e desativação de contas.
 - Proteção contra a desativação da própria conta pelo usuário logado.
+- Proteção contra a exclusão da própria conta, na interface e no controlador.
 - Atribuição de grupos e permissões individuais aos usuários.
 - Perfil próprio em `/profile`, disponível a qualquer usuário autenticado sem exigir `admin.access`.
 - Visualização dos grupos, permissões e matriz de autorização configurados no Shield.
@@ -108,6 +109,10 @@ Use chaves com até 100 caracteres, começando por uma letra e contendo letras, 
 As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
 
 ## Histórico de versões
+
+### v1.0.3
+
+- Desabilita na listagem o botão de exclusão da conta atualmente autenticada; o controlador também mantém o bloqueio.
 
 ### v1.0.2
 
