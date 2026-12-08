@@ -10,7 +10,9 @@ O InterShield reúne em uma interface Bootstrap as tarefas comuns de administra�
 - Listagem paginada de usuários cadastrados.
 - Criação, edição e exclusão de usuários, incluindo nome de usuário, e-mail e senha.
 - Ativação e desativação de contas.
+- Proteção contra a desativação da própria conta pelo usuário logado.
 - Atribuição de grupos e permissões individuais aos usuários.
+- Perfil próprio em `/profile`, disponível a qualquer usuário autenticado sem exigir `admin.access`.
 - Visualização dos grupos, permissões e matriz de autorização configurados no Shield.
 - Campos adicionais de perfil armazenados em `user_metadata`, sem alterar as tabelas de autenticação do Shield.
 - Interface responsiva baseada em Bootstrap 5 e Bootstrap Icons.
@@ -97,7 +99,7 @@ Use chaves com até 100 caracteres, começando por uma letra e contendo letras, 
 | Caminho | Função |
 | --- | --- |
 | `/admin/shield` | Lista de usuários |
-| `/admin/shield/profile` | Perfil do usuário autenticado |
+| `/profile` | Perfil próprio do usuário autenticado |
 | `/admin/shield/users` | Lista paginada de usuários |
 | `/admin/shield/users/new` | Cadastro de usuário |
 | `/admin/shield/users/{id}` | Edição de usuário |
@@ -106,6 +108,12 @@ Use chaves com até 100 caracteres, começando por uma letra e contendo letras, 
 As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
 
 ## Histórico de versões
+
+### v1.0.2
+
+- Impede que o usuário logado desative a própria conta.
+- Move o perfil para `/profile` e remove a exigência de `admin.access` nessa rota.
+- Corrige o formulário de criação de usuário para não tentar carregar identidades antes de a conta existir.
 
 ### v1.0.1
 
