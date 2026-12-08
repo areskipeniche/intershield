@@ -17,6 +17,9 @@
         "codeigniter4/framework": "^4.7",
         "codeigniter4/shield": "^1.5"
     },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5"
+    },
     "autoload": {
         "psr-4": {
             "AreskiPeniche\\InterShield\\": "src/"
@@ -24,6 +27,14 @@
         "exclude-from-classmap": [
             "**/Database/Migrations/**"
         ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
     },
     "archive": {
         "exclude": [

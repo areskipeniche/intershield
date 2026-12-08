@@ -13,14 +13,19 @@ O InterShield reúne em uma interface Bootstrap as tarefas comuns de administra�
 - Proteção contra a desativação da própria conta pelo usuário logado.
 - Proteção contra a exclusão da própria conta, na interface e no controlador.
 - Atribuição de grupos e permissões individuais aos usuários.
+- Proteção contra escalada de privilégios: contas administrativas só podem ser gerenciadas por quem tem `users.manage-admins`.
 - Perfil próprio em `/profile`, disponível a qualquer usuário autenticado sem exigir `admin.access`.
-- Visualização dos grupos, permissões e matriz de autorização configurados no Shield.
-- Campos adicionais de perfil armazenados em `user_metadata`, sem alterar as tabelas de autenticação do Shield.
+- Criação, edição e exclusão de grupos e permissões do Shield, persistidas pelo serviço Settings.
+- Edição da matriz de permissões por grupo.
+- Busca por nome/e-mail e filtros por grupo e status.
+- Campos adicionais de perfil configuráveis na interface e armazenados em `user_metadata`.
+- Gravação transacional do cadastro do usuário, suas associações e metadados.
+- URLs compatíveis com aplicações instaladas em subdiretórios.
 - Interface responsiva baseada em Bootstrap 5 e Bootstrap Icons.
 - Páginas amigáveis para acesso não autorizado, com resposta HTTP 403.
 - Integração com o AuditLog para registrar operações de usuário e alterações de grupos/permissões.
 
-> Os grupos, as permissões disponíveis e a matriz de autorização são definidos pelo Shield em `Config\AuthGroups`. O InterShield exibe essas definições e permite atribuir as opções existentes às contas. Para cadastrar ou remover definições, altere a configuração do Shield.
+> `Config\AuthGroups` fornece as definições iniciais do Shield. O InterShield permite gerenciar grupos, permissões e a matriz pela interface; as alterações ficam persistidas no serviço Settings do Shield.
 
 ## Requisitos
 
@@ -47,23 +52,26 @@ O CodeIgniter descobre as rotas, a migração e o registrador do InterShield aut
 
 ### Permissão administrativa
 
-Todas as rotas do módulo ficam sob `/admin/shield` e exigem que o usuário esteja autenticado e tenha a permissão `admin.access`.
+As rotas administrativas ficam sob `/admin/shield` e exigem que o usuário esteja autenticado e tenha `admin.access`. A página de perfil `/profile` exige somente autenticação.
 
 Declare essa permissão em `app/Config/AuthGroups.php` e conceda-a ao grupo administrativo na matriz do Shield. Por exemplo:
 
 ```php
 public array $permissions = [
     'admin.access' => 'Acessar a administração do Shield',
+    'users.manage-admins' => 'Gerenciar contas administrativas e permissões',
     // Outras permissões da aplicação...
 ];
 
 public array $matrix = [
-    'admin' => ['admin.access'],
+    'superadmin' => ['admin.access', 'users.manage-admins'],
     // Outros grupos...
 ];
 ```
 
 Adapte os exemplos às definições já existentes na aplicação. Uma conta sem essa permissão verá a página de acesso negado do InterShield.
+
+Conceda `users.manage-admins` ao grupo ou às contas que podem administrar usuários privilegiados e editar grupos/permissões. Um operador sem essa permissão não pode editar, remover, ativar/desativar ou conceder privilégios administrativos a outros usuários. A definição e a concessão dessa permissão precisam existir em `AuthGroups` antes do primeiro uso do InterShield.
 
 ### AuditLog
 
@@ -86,7 +94,7 @@ Os nomes de eventos disponíveis são `login`, `logout`, `failedLogin`, `registe
 
 ### Campos adicionais de perfil
 
-O InterShield armazena campos extras em `user_metadata` com as colunas `user_id`, `meta_key` e `meta_value`. Para integrar novos campos aos formulários, estenda as views do pacote na aplicação. O model `AreskiPeniche\InterShield\Models\UserMetadataModel` disponibiliza:
+O InterShield armazena campos extras em `user_metadata` com as colunas `user_id`, `meta_key` e `meta_value`. Os formulários permitem adicionar e remover campos sem alterar as views. O model `AreskiPeniche\InterShield\Models\UserMetadataModel` também disponibiliza:
 
 ```php
 $metadata = model(UserMetadataModel::class)->valuesFor($userId);
@@ -104,11 +112,21 @@ Use chaves com até 100 caracteres, começando por uma letra e contendo letras, 
 | `/admin/shield/users` | Lista paginada de usuários |
 | `/admin/shield/users/new` | Cadastro de usuário |
 | `/admin/shield/users/{id}` | Edição de usuário |
-| `/admin/shield/access` | Grupos, permissões e matriz definidos no Shield |
+| `/admin/shield/access` | Administração de grupos, permissões e matriz do Shield |
 
 As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
 
 ## Histórico de versões
+
+### v1.1.0
+
+- Protege contra escalada de privilégios ao editar contas administrativas e conceder permissões elevadas.
+- Adiciona manutenção persistente de grupos, permissões e matriz pelo serviço Settings do Shield.
+- Permite adicionar/remover campos de metadados nos formulários de perfil e usuário.
+- Agrupa as alterações do cadastro de usuário, associações e metadados em transação.
+- Adiciona busca por nome/e-mail e filtros por grupo e status à listagem.
+- Gera links usando `site_url()` para suportar instalação em subdiretório.
+- Adiciona testes unitários para as políticas de acesso e proteção da própria conta.
 
 ### v1.0.3
 

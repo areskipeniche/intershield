@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace AreskiPeniche\InterShield\Models;
 
+use CodeIgniter\Database\ConnectionInterface;
 use CodeIgniter\Model;
+use CodeIgniter\Validation\ValidationInterface;
+use Config\Database;
 
 class UserMetadataModel extends Model
 {
@@ -13,6 +16,12 @@ class UserMetadataModel extends Model
     protected $allowedFields = ['user_id', 'meta_key', 'meta_value'];
     protected $useTimestamps = true;
     protected $returnType    = 'array';
+
+    public function __construct(?ConnectionInterface $db = null, ?ValidationInterface $validation = null)
+    {
+        $db ??= Database::connect(config('Auth')->DBGroup);
+        parent::__construct($db, $validation);
+    }
 
     /** @return array<string, string|null> */
     public function valuesFor(int|string $userId): array
@@ -36,5 +45,13 @@ class UserMetadataModel extends Model
             $payload = ['user_id' => $userId, 'meta_key' => $key, 'meta_value' => is_scalar($value) ? (string) $value : null];
             if ($existing === null) $this->insert($payload); else $this->update($existing['id'], $payload);
         }
+    }
+
+    /** @param list<string> $keys */
+    public function deleteFor(int|string $userId, array $keys): void
+    {
+        $keys = array_values(array_filter($keys, static fn ($key): bool => is_string($key) && preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$/', $key) === 1));
+        if ($keys === []) return;
+        $this->where('user_id', $userId)->whereIn('meta_key', $keys)->delete();
     }
 }
