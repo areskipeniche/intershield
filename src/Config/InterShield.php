@@ -24,4 +24,6 @@ class InterShield extends BaseConfig
     public array $usersPerPageOptions = [20, 50, 100];
     public int $defaultUsersPerPage = 20;
     public int $maxUserSearchLength = 100;
+    public int $maxCsvImportRows = 500;
+    public int $maxCsvExportRows = 10000;
 }

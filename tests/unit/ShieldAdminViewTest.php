@@ -101,6 +101,26 @@ final class ShieldAdminViewTest extends CIUnitTestCase
         self::assertStringContainsString('Informe um e-mail válido.', $html);
     }
 
+    public function testExistingUserFormShowsAuthenticationDetails(): void
+    {
+        $user = new class {
+            public int $id = 9;
+            public string $username = 'staff';
+            public string $email = 'staff@example.test';
+            public function getGroups(): array { return []; }
+            public function getPermissions(): array { return []; }
+        };
+        $html = view('AreskiPeniche\\InterShield\\Views\\shield_admin\\user_form', [
+            'user' => $user, 'groups' => [], 'permissions' => [], 'metadata' => [], 'metadataFields' => [], 'isNew' => false,
+            'accountDetails' => ['lastLogin' => '2026-12-01', 'authenticationMethods' => ['E-mail e senha'], 'pendingShieldAction' => true, 'requiresPasswordReset' => true],
+        ]);
+
+        self::assertStringContainsString('Conta e autenticação', $html);
+        self::assertStringContainsString('E-mail e senha', $html);
+        self::assertStringContainsString('2026-12-01', $html);
+        self::assertStringContainsString('Sim', $html);
+    }
+
     public function testAccessViewSupportsReadOnlyAndAdministrativeModes(): void
     {
         $data = [
@@ -150,6 +170,7 @@ final class ShieldAdminViewTest extends CIUnitTestCase
             'users' => [$makeUser(1, 'current', 1), $makeUser(2, 'protected', 0)],
             'protectedUserIds' => ['2'],
             'currentUserId' => 1,
+            'magicLinksEnabled' => false,
             'pager' => $pager,
         ]);
 
@@ -157,6 +178,10 @@ final class ShieldAdminViewTest extends CIUnitTestCase
         self::assertStringContainsString('name="group"', $html);
         self::assertStringContainsString('disabled', $html);
         self::assertStringContainsString('bi-shield-lock', $html);
+        self::assertStringContainsString('intershield.users.preferences', $html);
+        self::assertStringContainsString('data-column-toggle="email"', $html);
+        self::assertStringContainsString('id="bulk-users-form"', $html);
+        self::assertStringContainsString('Importar usuários CSV', $html);
         self::assertStringContainsString('<nav data-group="users">Pages</nav>', $html);
         self::assertStringNotContainsString('href="http://example.com/admin/shield/users/2"', $html);
     }

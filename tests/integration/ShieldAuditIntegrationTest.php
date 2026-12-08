@@ -9,6 +9,11 @@ use AreskiPeniche\InterShield\Entities\AuditableUser;
 use AreskiPeniche\InterShield\Models\AuditableUserModel;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Config\Services;
+use CodeIgniter\HTTP\Files\FileCollection;
+use CodeIgniter\HTTP\Files\UploadedFile;
+use CodeIgniter\HTTP\IncomingRequest;
+use CodeIgniter\Shield\Auth;
+use CodeIgniter\Shield\Authentication\Authenticators\Session;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -56,6 +61,7 @@ final class ShieldAuditIntegrationTest extends CIUnitTestCase
         $this->createSchemas();
         Services::resetSingle('settings');
         Services::resetSingle('auditLog');
+        Services::resetSingle('auth');
         Factories::reset('models');
     }
 
@@ -132,6 +138,105 @@ final class ShieldAuditIntegrationTest extends CIUnitTestCase
         self::assertSame('991', $createEntry['actor_id']);
         self::assertStringNotContainsString('Strong-integration-password-123', $createEntry['new_values'] ?? '');
         self::assertStringNotContainsString('password', strtolower($createEntry['new_values'] ?? ''));
+    }
+
+    public function testBulkUserOperationAndActivityHistoryUseShieldAndAuditLog(): void
+    {
+        $this->configureAdminActor();
+        service('settings')->setMany([
+            'AuthGroups.groups' => ['staff' => ['title' => 'Staff', 'description' => '']],
+            'AuthGroups.permissions' => [],
+            'AuthGroups.matrix' => ['staff' => []],
+        ]);
+
+        $model = new AuditableUserModel();
+        $user = new User(['username' => 'bulk-history-user']);
+        $user->setEmail('bulk-history@example.test');
+        $user->setPassword('Strong-integration-password-123');
+        self::assertTrue($model->save($user), implode('; ', $model->errors()));
+        $userId = (int) $model->getInsertID();
+
+        service('request')->setGlobal('post', ['user_ids' => [(string) $userId], 'operation' => 'deactivate']);
+        $this->controller()->bulkUsers();
+        self::assertSame(0, (int) $model->find($userId)->active);
+        service('request')->setGlobal('post', ['user_ids' => [(string) $userId], 'operation' => 'activate']);
+        $this->controller()->bulkUsers();
+        self::assertSame(1, (int) $model->find($userId)->active);
+
+        service('request')->setGlobal('post', ['user_ids' => [(string) $userId], 'operation' => 'add_group', 'group' => 'staff']);
+        $controller = $this->controller();
+        $response = $controller->bulkUsers();
+        self::assertSame(site_url('admin/shield/users'), $response->getHeaderLine('Location'));
+        self::assertSame(1, db_connect('tests')->table(config('Auth')->tables['groups_users'])->where('user_id', $userId)->where('group', 'staff')->countAllResults());
+
+        $csvResponse = $this->controller()->exportUsers();
+        self::assertStringContainsString('text/csv', $csvResponse->getHeaderLine('Content-Type'));
+        ob_start();
+        $csvResponse->send();
+        $csv = (string) ob_get_clean();
+        self::assertStringContainsString('bulk-history-user', $csv);
+
+        $html = $this->controller()->userActivity($userId);
+        self::assertStringContainsString('Atividade de bulk-history-user', $html);
+        self::assertStringContainsString('create', $html);
+    }
+
+    public function testCsvImportCreatesUsersWithForcedPasswordReset(): void
+    {
+        $this->configureAdminActor();
+        service('settings')->setMany([
+            'Auth.allowMagicLinkLogins' => true,
+            'AuthGroups.groups' => ['staff' => ['title' => 'Staff', 'description' => '']],
+            'AuthGroups.permissions' => [],
+            'AuthGroups.matrix' => ['staff' => []],
+        ]);
+        $path = tempnam(sys_get_temp_dir(), 'intershield-csv-');
+        self::assertNotFalse($path);
+        file_put_contents($path, "username,email,groups\nimporteduser,imported@example.test,staff\n");
+        try {
+            $file = $this->getMockBuilder(UploadedFile::class)
+                ->setConstructorArgs([$path, 'users.csv', 'text/csv', filesize($path), UPLOAD_ERR_OK])
+                ->onlyMethods(['isValid', 'getTempName'])
+                ->getMock();
+            $file->method('isValid')->willReturn(true);
+            $file->method('getTempName')->willReturn($path);
+            $collection = new FileCollection();
+            (new \ReflectionProperty(FileCollection::class, 'files'))->setValue($collection, ['csv_file' => $file]);
+            (new \ReflectionProperty(IncomingRequest::class, 'files'))->setValue(service('request'), $collection);
+
+            $response = $this->controller()->importUsers();
+            self::assertSame(site_url('admin/shield/users'), $response->getHeaderLine('Location'), (string) session()->getFlashdata('error'));
+            $identity = db_connect('tests')->table(config('Auth')->tables['identities'])->where('type', Session::ID_TYPE_EMAIL_PASSWORD)->where('secret', 'imported@example.test')->get()->getRowArray();
+            self::assertIsArray($identity);
+            $user = (new AuditableUserModel())->withGroups()->find((int) $identity['user_id']);
+            self::assertInstanceOf(User::class, $user);
+            self::assertTrue($user->requiresPasswordReset());
+            self::assertSame(['staff'], $user->getGroups());
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    private function configureAdminActor(): void
+    {
+        $actor = new User(['id' => 991, 'username' => 'integration-admin']);
+        $actor->setIdentities([]);
+        $actor->setGroupsCache([]);
+        $actor->setPermissionsCache(['admin.access', 'users.manage-admins']);
+        $auth = $this->getMockBuilder(Auth::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['user'])
+            ->getMock();
+        $auth->method('user')->willReturn($actor);
+        Services::injectMock('auth', $auth);
+    }
+
+    private function controller(): \AreskiPeniche\InterShield\Controllers\ShieldAdmin
+    {
+        $controller = new \AreskiPeniche\InterShield\Controllers\ShieldAdmin();
+        $controller->initController(service('request'), service('response'), service('logger'));
+
+        return $controller;
     }
 
     private function createSchemas(): void

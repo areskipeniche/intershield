@@ -10,6 +10,12 @@ O InterShield reúne em uma interface Bootstrap as tarefas comuns de administra�
 - Listagem paginada de usuários cadastrados.
 - Criação, edição e exclusão de usuários, incluindo nome de usuário, e-mail e senha.
 - Ativação e desativação de contas.
+- Ações em lote para ativar/desativar usuários e adicionar usuários a um grupo, com as proteções contra auto-desativação e alterações privilegiadas aplicadas também no servidor.
+- Importação e exportação CSV de usuários; senhas não são exportadas e contas importadas recebem redefinição obrigatória.
+- Envio de link de acesso/redefinição usando o fluxo magic link do Shield, quando habilitado.
+- Histórico paginado de alterações do AuditLog por usuário, sem renderizar snapshots que possam conter dados sensíveis.
+- Preferências locais do navegador para filtros recentes e colunas visíveis na listagem.
+- Detalhes da conta na edição: último acesso, métodos de autenticação, etapa pendente e redefinição obrigatória de senha.
 - Proteção contra a desativação da própria conta pelo usuário logado.
 - Proteção contra a exclusão da própria conta, na interface e no controlador.
 - Atribuição de grupos e permissões individuais aos usuários.
@@ -121,6 +127,30 @@ public int $maxUserSearchLength = 100;
 
 Os campos permitidos para ordenação são ID, nome de usuário e status. Valores de ordenação e tamanho de página são limitados a opções conhecidas antes de chegar ao query builder.
 
+Os filtros recentes e as colunas visíveis ficam salvos no `localStorage` do navegador. Essa preferência é local e não é sincronizada entre dispositivos. A lista permite selecionar usuários para ativação, desativação ou inclusão em grupo; as proteções de acesso continuam sendo verificadas no servidor.
+
+### Operações CSV e links de acesso
+
+A exportação gera `intershield-users.csv` com `id`, `username`, `email`, `active` e `groups`. Senhas e hashes não são exportados; valores textuais que poderiam ser interpretados como fórmulas por planilhas recebem proteção. Limites configuráveis em `app/Config/InterShield.php`:
+
+```php
+public int $maxCsvExportRows = 10000;
+public int $maxCsvImportRows = 500;
+```
+
+Para importar, envie CSV UTF-8 com `username` e `email`; `groups` é opcional e aceita aliases separados por `|`:
+
+```csv
+username,email,groups
+ana,ana@example.test,staff|support
+```
+
+Todas as linhas são validadas antes de gravar. Cada conta recebe uma senha aleatória e redefinição obrigatória. Após a importação, use o botão de envelope na listagem para enviar um link de acesso do Shield. O recurso depende de `Auth.allowMagicLinkLogins`, da configuração de e-mail e do template `magic-link-email`.
+
+### Histórico de atividade
+
+A ação de relógio na listagem abre `/admin/shield/users/{id}/activity`, consultando eventos do AuditLog associados à tabela de usuários. O AuditLog precisa estar instalado, migrado e configurado para gravar os eventos desejados. O histórico mostra data, ação e responsável sem exibir valores completos de antes/depois.
+
 ### Campos adicionais de perfil
 
 O InterShield armazena campos extras em `user_metadata` com as colunas `user_id`, `meta_key` e `meta_value`. Os formulários permitem adicionar e remover campos sem alterar as views. O model `AreskiPeniche\InterShield\Models\UserMetadataModel` também disponibiliza:
@@ -173,6 +203,9 @@ Campos obrigatórios e regras são validados no servidor. Para `select`, os valo
 | `/admin/shield/users` | Lista paginada de usuários |
 | `/admin/shield/users/new` | Cadastro de usuário |
 | `/admin/shield/users/{id}` | Edição de usuário |
+| `/admin/shield/users/{id}/activity` | Histórico de auditoria do usuário |
+| `/admin/shield/users/export` | Exportação CSV |
+| `/admin/shield/users/import` | Importação CSV (POST) |
 | `/admin/shield/access` | Administração de grupos, permissões e matriz do Shield |
 
 As operações que alteram dados usam requisições POST e o filtro CSRF do CodeIgniter.
@@ -182,6 +215,14 @@ As operações que alteram dados usam requisições POST e o filtro CSRF do Code
 Execute `composer test` localmente. O workflow do GitHub Actions testa PHP 8.2 a 8.5 com SQLite e executa a suíte completa também em MySQL 8 e MariaDB 11. Outra execução atualiza as dependências dentro das faixas permitidas pelo Composer para detectar incompatibilidades com versões mais recentes do CodeIgniter, Shield e AuditLog.
 
 ## Histórico de versões
+
+### v1.3.0
+
+- Adiciona operações em lote para ativar, desativar e atribuir grupos com validações de privilégio no servidor.
+- Adiciona importação/exportação CSV, com validação antes da gravação, limite de linhas, proteção contra fórmulas e redefinição de senha obrigatória para contas importadas.
+- Adiciona links de acesso do Shield, redefinição de senha no perfil, histórico de atividade individual via AuditLog e detalhes de login/autenticação na edição de usuário.
+- Salva filtros recentes e colunas escolhidas no navegador.
+- Amplia a suíte para 81 testes, incluindo integração para operações em lote, importação/exportação CSV e consulta de atividade.
 
 ### v1.2.0
 

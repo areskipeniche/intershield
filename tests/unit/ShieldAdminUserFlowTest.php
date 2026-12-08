@@ -694,7 +694,13 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
             'AuthGroups.groups' => ['support' => ['title' => 'Support']],
             'AuthGroups.permissions' => ['reports.view' => 'View reports'],
         ]);
-        $user = new User(['id' => 45, 'username' => 'existing']);
+        $user = $this->getMockBuilder(User::class)
+            ->setConstructorArgs([['id' => 45, 'username' => 'existing']])
+            ->onlyMethods(['lastLogin', 'requiresPasswordReset'])
+            ->getMock();
+        $user->method('lastLogin')->willReturn(null);
+        $user->method('requiresPasswordReset')->willReturn(false);
+        $user->setIdentities([]);
         $user->setEmail('existing@example.test');
         $user->setGroupsCache(['support']);
         $user->setPermissionsCache(['reports.view']);
@@ -726,6 +732,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         $actor = $this->injectAdministrator();
         $actor->username = 'profile-owner';
         $actor->setEmail('owner@example.test');
+        $actor->setIdentities([]);
         $this->injectSettings(['AuthGroups.matrix' => []]);
         $metadata = $this->getMockBuilder(UserMetadataModel::class)
             ->disableOriginalConstructor()
@@ -744,6 +751,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
     public function testProfileSaveUpdatesUsernameAndMetadataTransactionally(): void
     {
         $actor = $this->injectAdministrator();
+        $actor->setIdentities([]);
         $this->injectSettings(['AuthGroups.matrix' => []]);
         $userModel = $this->getMockBuilder(AuditableUserModel::class)
             ->disableOriginalConstructor()
@@ -864,6 +872,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
     private function injectAdministrator(): User
     {
         $user = new User(['id' => 31, 'username' => 'admin']);
+        $user->setIdentities([]);
         $user->setGroupsCache([]);
         $user->setPermissionsCache(['admin.access', 'users.manage-admins']);
 
@@ -881,6 +890,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
     /** @param array<string, mixed> $values */
     private function injectSettings(array $values): void
     {
+        $values += ['Auth.allowMagicLinkLogins' => false];
         $settings = $this->getMockBuilder(Settings::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['get'])
