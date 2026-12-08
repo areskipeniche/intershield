@@ -64,7 +64,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         Factories::injectMock('models', UserMetadataModel::class, $metadataModel);
 
         service('request')->setGlobal('post', [
-            'username' => 'new-user',
+            'username' => 'newuser',
             'email' => 'new@example.test',
             'password' => 'Strong-pass-123',
             'groups' => ['support'],
@@ -93,11 +93,32 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         $userModel->expects(self::never())->method('save');
         Factories::injectMock('models', AuditableUserModel::class, $userModel);
 
-        service('request')->setGlobal('post', ['username' => 'new-user', 'email' => 'new@example.test', 'password' => 'short']);
+        service('request')->setGlobal('post', ['username' => 'newuser', 'email' => 'new@example.test', 'password' => 'short']);
 
         $response = $this->controller()->saveUser();
 
         self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+    }
+
+    public function testUserCreationRejectsInvalidUsernameAndEmailBeforePersistence(): void
+    {
+        $this->injectAdministrator();
+        $this->injectSettings(['AuthGroups.matrix' => []]);
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['save'])
+            ->getMock();
+        $userModel->expects(self::never())->method('save');
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+        service('request')->setGlobal('post', [
+            'username' => 'invalid user', 'email' => 'not-an-email', 'password' => 'Strong-password-123',
+        ]);
+
+        $response = $this->controller()->saveUser();
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+        self::assertArrayHasKey('username', session()->getFlashdata('errors'));
+        self::assertArrayHasKey('email', session()->getFlashdata('errors'));
     }
 
     public function testUserCreationValidationFailureRollsBackWithoutSavingMetadata(): void
@@ -143,7 +164,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         Factories::injectMock('models', AuditableUserModel::class, $userModel);
 
         service('request')->setGlobal('post', [
-            'username' => 'new-user',
+            'username' => 'newuser',
             'email' => 'new@example.test',
             'password' => 'Strong-pass-123',
         ]);
@@ -179,7 +200,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         $metadata->expects(self::once())->method('syncFor')->willThrowException(new \RuntimeException('metadata failed'));
         Factories::injectMock('models', UserMetadataModel::class, $metadata);
         service('request')->setGlobal('post', [
-            'username' => 'new-user',
+            'username' => 'newuser',
             'email' => 'new@example.test',
             'password' => 'Strong-pass-123',
         ]);
@@ -278,6 +299,192 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         self::assertSame(31, $actor->id);
     }
 
+    public function testLastActiveAdminManagerCannotBeDeleted(): void
+    {
+        $this->injectAdministrator();
+        config('Auth')->DBGroup = 'tests';
+        $matrix = ['admins' => ['admin.access', 'users.manage-admins']];
+        $this->injectSettings(['AuthGroups.matrix' => $matrix]);
+        $target = new User(['id' => 32, 'active' => 1, 'username' => 'lastadmin']);
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['withGroups', 'withPermissions', 'find', 'findAll', 'delete'])
+            ->getMock();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->method('findAll')->willReturn([]);
+        $userModel->expects(self::never())->method('delete');
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+
+        $response = $this->controller()->deleteUser(32);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+    }
+
+    public function testAnotherActiveManagerAllowsDeletingTheCurrentManager(): void
+    {
+        $this->injectAdministrator();
+        $this->injectSettings(['AuthGroups.matrix' => ['admins' => ['users.manage-admins']]]);
+        $target = new User(['id' => 32, 'active' => 1, 'username' => 'adminone']);
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+        $other = new User(['id' => 33, 'active' => 1, 'username' => 'admin-two']);
+        $other->setGroupsCache(['admins']);
+        $other->setPermissionsCache([]);
+
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['withGroups', 'withPermissions', 'find', 'findAll', 'delete'])
+            ->getMock();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->method('findAll')->willReturn([$target, $other]);
+        $userModel->expects(self::once())->method('delete')->with(32);
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->deleteUser(32));
+    }
+
+    public function testManagerMayChangeAssignmentWhenAnotherActiveManagerRemains(): void
+    {
+        $this->injectAdministrator();
+        config('Auth')->DBGroup = 'tests';
+        $matrix = ['admins' => ['admin.access', 'users.manage-admins']];
+        $this->injectSettings(['AuthGroups.matrix' => $matrix]);
+        $target = $this->getMockBuilder(User::class)
+            ->setConstructorArgs([['id' => 32, 'active' => 1, 'username' => 'adminone']])
+            ->onlyMethods(['syncGroups', 'syncPermissions'])
+            ->getMock();
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+        $target->expects(self::once())->method('syncGroups')->with();
+        $target->expects(self::once())->method('syncPermissions')->with();
+        $other = new User(['id' => 33, 'active' => 1, 'username' => 'admin-two']);
+        $other->setGroupsCache(['admins']);
+        $other->setPermissionsCache([]);
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['withIdentities', 'withGroups', 'withPermissions', 'find', 'findAll', 'save'])
+            ->getMock();
+        $userModel->method('withIdentities')->willReturnSelf();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->method('findAll')->willReturn([$target, $other]);
+        $userModel->expects(self::once())->method('save')->with($target)->willReturn(true);
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+        $metadata = $this->getMockBuilder(UserMetadataModel::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['syncFor', 'deleteFor'])
+            ->getMock();
+        $metadata->expects(self::once())->method('syncFor')->with(32, []);
+        $metadata->expects(self::once())->method('deleteFor')->with(32, []);
+        Factories::injectMock('models', UserMetadataModel::class, $metadata);
+        service('request')->setGlobal('post', [
+            'id' => '32', 'username' => 'adminone', 'email' => 'one@example.test',
+            'groups' => [], 'permissions' => [],
+        ]);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->saveUser());
+    }
+
+    public function testManagerMayKeepTheAdministrativeGrantAsAnIndividualPermission(): void
+    {
+        $this->injectAdministrator();
+        config('Auth')->DBGroup = 'tests';
+        $this->injectSettings(['AuthGroups.matrix' => ['admins' => ['users.manage-admins']]]);
+        $target = $this->getMockBuilder(User::class)
+            ->setConstructorArgs([['id' => 32, 'active' => 1, 'username' => 'adminone']])
+            ->onlyMethods(['syncGroups', 'syncPermissions'])
+            ->getMock();
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+        $target->expects(self::once())->method('syncGroups')->with();
+        $target->expects(self::once())->method('syncPermissions')->with('users.manage-admins');
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['withIdentities', 'withGroups', 'withPermissions', 'find', 'save'])
+            ->getMock();
+        $userModel->method('withIdentities')->willReturnSelf();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->expects(self::once())->method('save')->with($target)->willReturn(true);
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+        $metadata = $this->getMockBuilder(UserMetadataModel::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['syncFor', 'deleteFor'])
+            ->getMock();
+        $metadata->expects(self::once())->method('syncFor')->with(32, []);
+        $metadata->expects(self::once())->method('deleteFor')->with(32, []);
+        Factories::injectMock('models', UserMetadataModel::class, $metadata);
+        service('request')->setGlobal('post', [
+            'id' => '32', 'username' => 'adminone', 'email' => 'one@example.test',
+            'groups' => [], 'permissions' => ['users.manage-admins'],
+        ]);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->saveUser());
+    }
+
+    public function testLastActiveAdminManagerCannotBeDeactivated(): void
+    {
+        $this->injectAdministrator();
+        config('Auth')->DBGroup = 'tests';
+        $matrix = ['admins' => ['admin.access', 'users.manage-admins']];
+        $this->injectSettings(['AuthGroups.matrix' => $matrix]);
+        $target = new User(['id' => 32, 'active' => 1, 'username' => 'last-admin']);
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['find', 'findAll', 'save'])
+            ->getMock();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->method('findAll')->willReturn([]);
+        $userModel->expects(self::never())->method('save');
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+
+        $response = $this->controller()->toggleUser(32);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+        self::assertSame(1, (int) $target->active);
+    }
+
+    public function testLastActiveAdminManagerCannotRemoveTheirOwnAdminAssignment(): void
+    {
+        $this->injectAdministrator();
+        config('Auth')->DBGroup = 'tests';
+        $matrix = ['admins' => ['admin.access', 'users.manage-admins']];
+        $this->injectSettings(['AuthGroups.matrix' => $matrix]);
+        $target = new User(['id' => 32, 'active' => 1, 'username' => 'lastadmin']);
+        $target->setGroupsCache(['admins']);
+        $target->setPermissionsCache([]);
+
+        $userModel = $this->getMockBuilder(AuditableUserModel::class)
+            ->onlyMethods(['withIdentities', 'withGroups', 'withPermissions', 'find', 'findAll', 'save'])
+            ->getMock();
+        $userModel->method('withIdentities')->willReturnSelf();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('find')->with(32)->willReturn($target);
+        $userModel->method('findAll')->willReturn([]);
+        $userModel->expects(self::never())->method('save');
+        Factories::injectMock('models', AuditableUserModel::class, $userModel);
+        service('request')->setGlobal('post', [
+            'id' => '32',
+            'username' => 'lastadmin',
+            'email' => 'admin@example.test',
+            'groups' => [],
+            'permissions' => [],
+        ]);
+
+        $response = $this->controller()->saveUser();
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+        self::assertSame('Mantenha ao menos um usuário ativo com users.manage-admins.', session()->getFlashdata('error'));
+    }
+
     public function testUsersPageRendersEmptySearchableList(): void
     {
         $this->injectAdministrator();
@@ -308,6 +515,43 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         self::assertStringContainsString('Novo usuário', $html);
     }
 
+    public function testUserManagementPermissionCanBeConfiguredPerApplication(): void
+    {
+        $config = config('InterShield');
+        $originalPermission = $config->userManagementPermission;
+        $config->userManagementPermission = 'staff.users';
+        try {
+            $actor = $this->getMockBuilder(User::class)
+                ->setConstructorArgs([['id' => 9, 'username' => 'operator']])
+                ->onlyMethods(['can'])
+                ->getMock();
+            $actor->method('can')->willReturnCallback(static fn (string $permission): bool => $permission === 'staff.users');
+            $auth = $this->getMockBuilder(Auth::class)
+                ->disableOriginalConstructor()
+                ->onlyMethods(['setAuthenticator', 'user'])
+                ->getMock();
+            $auth->method('setAuthenticator')->willReturnSelf();
+            $auth->method('user')->willReturn($actor);
+            Services::injectMock('auth', $auth);
+            $this->injectSettings(['AuthGroups.matrix' => [], 'AuthGroups.groups' => []]);
+            $userModel = $this->getMockBuilder(AuditableUserModel::class)
+                ->onlyMethods(['withIdentities', 'withGroups', 'withPermissions', 'paginate'])
+                ->getMock();
+            $userModel->method('withIdentities')->willReturnSelf();
+            $userModel->method('withGroups')->willReturnSelf();
+            $userModel->method('withPermissions')->willReturnSelf();
+            $userModel->method('paginate')->with(20, 'users')->willReturn([]);
+            $userModel->pager = new class {
+                public function links(string $group): string { return ''; }
+            };
+            Factories::injectMock('models', AuditableUserModel::class, $userModel);
+
+            self::assertStringContainsString('Novo usuário', $this->controller()->users());
+        } finally {
+            $config->userManagementPermission = $originalPermission;
+        }
+    }
+
     public function testUsersPageAcceptsSearchGroupAndStatusFilters(): void
     {
         $this->injectAdministrator();
@@ -316,7 +560,10 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
             'AuthGroups.groups' => ['support' => ['title' => 'Support']],
         ]);
         config('Auth')->DBGroup = 'tests';
-        service('request')->setGlobal('get', ['q' => 'person@example.test', 'group' => 'support', 'status' => 'inactive']);
+        service('request')->setGlobal('get', [
+            'q' => 'person@example.test', 'group' => 'support', 'status' => 'inactive',
+            'perPage' => '50', 'sort' => 'username', 'direction' => 'asc',
+        ]);
 
         $userModel = $this->getMockBuilder(AuditableUserModel::class)
             ->onlyMethods(['withIdentities', 'withGroups', 'withPermissions', 'paginate'])
@@ -324,7 +571,7 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         $userModel->method('withIdentities')->willReturnSelf();
         $userModel->method('withGroups')->willReturnSelf();
         $userModel->method('withPermissions')->willReturnSelf();
-        $userModel->expects(self::once())->method('paginate')->with(20, 'users')->willReturn([]);
+        $userModel->expects(self::once())->method('paginate')->with(50, 'users')->willReturn([]);
         $userModel->pager = new class {
             public function links(string $group): string
             {
@@ -338,6 +585,9 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         self::assertStringContainsString('value="person@example.test"', $html);
         self::assertStringContainsString('value="support" selected', $html);
         self::assertStringContainsString('value="inactive" selected', $html);
+        self::assertStringContainsString('value="50" selected', $html);
+        self::assertStringContainsString('value="username" selected', $html);
+        self::assertStringContainsString('value="asc" selected', $html);
     }
 
     public function testUnknownGroupFilterProducesAnEmptyList(): void
@@ -509,11 +759,11 @@ final class ShieldAdminUserFlowTest extends CIUnitTestCase
         $metadata->expects(self::once())->method('syncFor')->with(31, ['department' => 'Research']);
         $metadata->expects(self::once())->method('deleteFor')->with(31, []);
         Factories::injectMock('models', UserMetadataModel::class, $metadata);
-        service('request')->setGlobal('post', ['username' => 'new-name', 'metadata' => ['department' => 'Research']]);
+        service('request')->setGlobal('post', ['username' => 'newname', 'metadata' => ['department' => 'Research']]);
 
         $response = $this->controller()->saveProfile();
 
-        self::assertSame('new-name', $actor->username);
+        self::assertSame('newname', $actor->username);
         self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
         self::assertSame(site_url('profile'), $response->getHeaderLine('Location'));
     }

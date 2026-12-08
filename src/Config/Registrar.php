@@ -11,4 +11,15 @@ class Registrar
     {
         return ['userProvider' => \AreskiPeniche\InterShield\Models\AuditableUserModel::class];
     }
+
+    /** Enable the package's custom access-management audit events. */
+    public static function AuditLog(): array
+    {
+        return ['enabledActions' => [
+            'intershield.group_saved',
+            'intershield.group_deleted',
+            'intershield.permission_saved',
+            'intershield.permission_deleted',
+        ]];
+    }
 }

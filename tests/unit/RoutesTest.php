@@ -52,4 +52,17 @@ final class RoutesTest extends CIUnitTestCase
             self::assertContains('csrf', (array) ($postOptions[$path]['filter'] ?? []), $path . ' must require CSRF protection.');
         }
     }
+
+    public function testRegistrarEnablesInterShieldAuditActions(): void
+    {
+        $actions = config('AuditLog')->enabledActions;
+        foreach ([
+            'intershield.group_saved',
+            'intershield.group_deleted',
+            'intershield.permission_saved',
+            'intershield.permission_deleted',
+        ] as $action) {
+            self::assertContains($action, $actions);
+        }
+    }
 }

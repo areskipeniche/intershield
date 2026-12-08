@@ -27,15 +27,19 @@ final class CreateUserMetadataMigrationTest extends CIUnitTestCase
         $fields = $db->getFieldData('user_metadata');
         self::assertCount(6, $fields);
         self::assertSame('id', $fields[0]->name);
-        $tableName = $db->getPrefix() . 'user_metadata';
-        $definition = $db->query('SELECT sql FROM sqlite_master WHERE type = ? AND name = ?', ['table', $tableName])->getRow()->sql;
-        self::assertMatchesRegularExpression('/id[^,]*PRIMARY KEY[^,]*AUTOINCREMENT/i', $definition);
-
-        $indexes = $db->query('SELECT sql FROM sqlite_master WHERE type = ? AND tbl_name = ?', ['index', $tableName])->getResultArray();
-        self::assertNotEmpty(array_filter(
-            $indexes,
-            static fn (array $index): bool => preg_match('/CREATE UNIQUE INDEX .*user_id.*meta_key/i', (string) $index['sql']) === 1,
-        ));
+        $db->table('users')->insert(['id' => 1]);
+        $userId = $db->insertID();
+        $db->table('user_metadata')->insert(['user_id' => $userId, 'meta_key' => 'department', 'meta_value' => 'Finance']);
+        $firstId = $db->insertID();
+        self::assertGreaterThan(0, $firstId, 'The metadata primary key must auto-increment.');
+        $db->table('user_metadata')->insert(['user_id' => $userId, 'meta_key' => 'office', 'meta_value' => 'Rio']);
+        self::assertGreaterThan($firstId, $db->insertID(), 'Metadata rows must receive distinct generated IDs.');
+        try {
+            $db->table('user_metadata')->insert(['user_id' => $userId, 'meta_key' => 'department', 'meta_value' => 'Operations']);
+            self::fail('A duplicate user/key pair must be rejected by the unique index.');
+        } catch (\CodeIgniter\Database\Exceptions\DatabaseException) {
+            self::assertTrue(true);
+        }
 
         (new CreateUserMetadata($forge))->down();
         $forge->dropTable('users', true);

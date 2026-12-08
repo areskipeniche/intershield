@@ -33,6 +33,26 @@ final class UserManagementPolicy
         return false;
     }
 
+    /**
+     * @param list<string>                $groups
+     * @param list<string>                $permissions
+     * @param array<string, list<string>> $matrix
+     */
+    public static function isAdminManagerAssignment(array $groups, array $permissions, array $matrix): bool
+    {
+        if (PermissionMatcher::matches('users.manage-admins', $permissions)) {
+            return true;
+        }
+
+        foreach ($groups as $group) {
+            if (PermissionMatcher::matches('users.manage-admins', $matrix[$group] ?? [])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function canDeactivate(int|string $actorId, int|string $targetId, bool $targetIsActive): bool
     {
         return (string) $actorId !== (string) $targetId || ! $targetIsActive;

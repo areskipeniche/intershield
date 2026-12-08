@@ -13,6 +13,7 @@ final class ShieldAdminViewTest extends CIUnitTestCase
         $html = view('AreskiPeniche\\InterShield\\Views\\shield_admin\\profile', [
             'user' => (object) ['username' => '<script>alert(1)</script>', 'email' => 'person@example.test'],
             'metadata' => ['department' => '<Finance>'],
+            'metadataFields' => [],
         ]);
 
         self::assertStringContainsString('name="metadata[department]"', $html);
@@ -43,6 +44,7 @@ final class ShieldAdminViewTest extends CIUnitTestCase
             'groups' => ['support'],
             'permissions' => ['reports.view'],
             'metadata' => ['office' => 'Rio'],
+            'metadataFields' => [],
             'isNew' => true,
         ]);
 
@@ -50,7 +52,53 @@ final class ShieldAdminViewTest extends CIUnitTestCase
         self::assertStringContainsString('name="permissions[]" value="reports.view"', $html);
         self::assertStringContainsString('name="metadata[office]"', $html);
         self::assertStringContainsString('name="new_metadata_value"', $html);
-        self::assertStringContainsString('type="password" class="form-control" name="password" required', $html);
+        self::assertStringContainsString('type="password" class="form-control ', $html);
+        self::assertStringContainsString('name="password" required', $html);
+    }
+
+    public function testConfiguredMetadataFieldsRenderTheirConfiguredTypesAndLabels(): void
+    {
+        $config = config('InterShield');
+        $oldFields = $config->userMetadataFields;
+        $oldAllowUnconfigured = $config->allowUnconfiguredMetadata;
+        $config->userMetadataFields = [
+            'department' => ['label' => 'Área', 'type' => 'select', 'options' => ['ops' => 'Operações']],
+            'unknown_type' => ['label' => 'Tipo desconhecido', 'type' => 'color'],
+        ];
+        $config->allowUnconfiguredMetadata = false;
+        try {
+            $html = view('AreskiPeniche\\InterShield\\Views\\shield_admin\\profile', [
+                'user' => (object) ['username' => 'person', 'email' => 'person@example.test'],
+                'metadata' => ['department' => 'ops'],
+                'metadataFields' => $config->userMetadataFields,
+            ]);
+            self::assertStringContainsString('Área', $html);
+            self::assertStringContainsString('<select class="form-select ', $html);
+            self::assertStringContainsString('value="ops" selected', $html);
+            self::assertStringContainsString('type="text" name="metadata[unknown_type]"', $html);
+            self::assertStringNotContainsString('name="new_metadata_key"', $html);
+        } finally {
+            $config->userMetadataFields = $oldFields;
+            $config->allowUnconfiguredMetadata = $oldAllowUnconfigured;
+        }
+    }
+
+    public function testUserFormShowsValidationErrorsBesideFields(): void
+    {
+        $user = new class {
+            public int $id = 0;
+            public string $username = '';
+            public function getGroups(): array { return []; }
+            public function getPermissions(): array { return []; }
+        };
+        $html = view('AreskiPeniche\\InterShield\\Views\\shield_admin\\user_form', [
+            'user' => $user, 'groups' => [], 'permissions' => [], 'metadata' => [], 'metadataFields' => [], 'isNew' => true,
+            'validationErrors' => ['username' => '<Invalid username>', 'email' => 'Informe um e-mail válido.'],
+        ]);
+
+        self::assertStringContainsString('is-invalid', $html);
+        self::assertStringContainsString('&lt;Invalid username&gt;', $html);
+        self::assertStringContainsString('Informe um e-mail válido.', $html);
     }
 
     public function testAccessViewSupportsReadOnlyAndAdministrativeModes(): void

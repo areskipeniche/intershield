@@ -6,6 +6,7 @@ namespace Tests\Unit;
 
 use AreskiPeniche\InterShield\Controllers\ShieldAdmin;
 use CodeIgniter\Config\Services;
+use CodeIgniter\Config\Factories;
 use CodeIgniter\Shield\Auth;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Settings\Settings;
@@ -16,6 +17,7 @@ final class ShieldAdminAccessTest extends CIUnitTestCase
 {
     protected function tearDown(): void
     {
+        Factories::reset('models');
         Services::resetSingle('auth');
         Services::resetSingle('settings');
         service('request')->setGlobal('post', []);
@@ -114,6 +116,35 @@ final class ShieldAdminAccessTest extends CIUnitTestCase
         $response = $this->controller()->savePermission();
 
         self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+    }
+
+    public function testAccessManagementPermissionCanBeConfiguredSeparately(): void
+    {
+        $config = config('InterShield');
+        $originalPermission = $config->accessManagementPermission;
+        $config->accessManagementPermission = 'security.configure';
+        try {
+            $user = $this->getMockBuilder(User::class)
+                ->disableOriginalConstructor()
+                ->onlyMethods(['can'])
+                ->getMock();
+            $user->method('can')->willReturnCallback(static fn (string $permission): bool => in_array($permission, ['admin.access', 'security.configure'], true));
+            $auth = $this->getMockBuilder(Auth::class)
+                ->disableOriginalConstructor()
+                ->onlyMethods(['setAuthenticator', 'user'])
+                ->getMock();
+            $auth->method('setAuthenticator')->willReturnSelf();
+            $auth->method('user')->willReturn($user);
+            Services::injectMock('auth', $auth);
+            $settings = $this->settingsMock(['AuthGroups.permissions' => []]);
+            $settings->expects(self::once())->method('set')->with('AuthGroups.permissions', ['reports.view' => 'View reports']);
+            Services::injectMock('settings', $settings);
+            service('request')->setGlobal('post', ['permission' => 'reports.view', 'description' => 'View reports']);
+
+            self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->savePermission());
+        } finally {
+            $config->accessManagementPermission = $originalPermission;
+        }
     }
 
     public function testPermissionSaveRejectsMalformedOrDuplicateKeys(): void
@@ -219,6 +250,122 @@ final class ShieldAdminAccessTest extends CIUnitTestCase
         $response = $this->controller()->deletePermission('reports.view');
 
         self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+    }
+
+    public function testAdminGroupCannotLoseTheOnlyActiveManagerGrant(): void
+    {
+        config('Auth')->DBGroup = 'tests';
+        $this->injectAdministrator();
+        $currentMatrix = ['admins' => ['admin.access', 'users.manage-admins']];
+        $settings = $this->settingsMock([
+            'AuthGroups.groups' => ['admins' => ['title' => 'Administrators']],
+            'AuthGroups.permissions' => ['admin.access' => 'Access', 'users.manage-admins' => 'Manage administrators'],
+            'AuthGroups.matrix' => $currentMatrix,
+        ]);
+        $settings->expects(self::never())->method('setMany');
+        Services::injectMock('settings', $settings);
+        service('request')->setGlobal('post', [
+            'existing_alias' => 'admins',
+            'alias' => 'admins',
+            'title' => 'Administrators',
+            'matrix' => ['admin.access'],
+        ]);
+        $userModel = $this->getMockBuilder(\AreskiPeniche\InterShield\Models\AuditableUserModel::class)
+            ->onlyMethods(['withGroups', 'withPermissions', 'findAll'])
+            ->getMock();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('findAll')->willReturn([]);
+        Factories::injectMock('models', \AreskiPeniche\InterShield\Models\AuditableUserModel::class, $userModel);
+
+        $response = $this->controller()->saveGroup();
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $response);
+    }
+
+    public function testAdminGroupMayDropGrantWhenAnotherActiveManagerRemains(): void
+    {
+        $this->injectAdministrator();
+        Services::injectMock('settings', $this->settingsMock([
+            'AuthGroups.groups' => ['admins' => ['title' => 'Administrators']],
+            'AuthGroups.permissions' => ['admin.access' => 'Access', 'users.manage-admins' => 'Manage administrators'],
+            'AuthGroups.matrix' => [
+                'admins' => ['admin.access', 'users.manage-admins'],
+                'owners' => ['users.*'],
+            ],
+        ]));
+        $manager = new User(['id' => 45, 'active' => 1]);
+        $manager->setGroupsCache(['owners']);
+        $manager->setPermissionsCache([]);
+        $userModel = $this->getMockBuilder(\AreskiPeniche\InterShield\Models\AuditableUserModel::class)
+            ->onlyMethods(['withGroups', 'withPermissions', 'findAll'])
+            ->getMock();
+        $userModel->method('withGroups')->willReturnSelf();
+        $userModel->method('withPermissions')->willReturnSelf();
+        $userModel->method('findAll')->willReturn([$manager]);
+        Factories::injectMock('models', \AreskiPeniche\InterShield\Models\AuditableUserModel::class, $userModel);
+        service('request')->setGlobal('post', [
+            'existing_alias' => 'admins', 'alias' => 'admins', 'title' => 'Administrators',
+            'matrix' => ['admin.access'],
+        ]);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->saveGroup());
+    }
+
+    public function testGroupSaveSkipsEmptyAndNonscalarMatrixEntries(): void
+    {
+        $this->injectAdministrator();
+        $settings = $this->settingsMock([
+            'AuthGroups.groups' => [],
+            'AuthGroups.permissions' => [],
+            'AuthGroups.matrix' => [],
+        ]);
+        $settings->expects(self::once())->method('setMany')->with([
+            'AuthGroups.groups' => ['operators' => ['title' => 'Operators', 'description' => '']],
+            'AuthGroups.matrix' => ['operators' => []],
+        ]);
+        Services::injectMock('settings', $settings);
+        service('request')->setGlobal('post', [
+            'alias' => 'operators', 'title' => 'Operators', 'matrix' => [null, ''],
+        ]);
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->saveGroup());
+    }
+
+    public function testGroupDeletionRejectsMembershipAndUnknownGroup(): void
+    {
+        config('Auth')->DBGroup = 'tests';
+        $this->injectAdministrator();
+        $groupTable = config('Auth')->tables['groups_users'];
+        $this->createEmptyTable($groupTable, ['user_id' => 'INT', 'group' => 'VARCHAR']);
+        db_connect('tests')->table($groupTable)->insert(['user_id' => 7, 'group' => 'support']);
+        $this->injectAdministrator();
+        Services::injectMock('settings', $this->settingsMock([
+            'AuthGroups.groups' => ['support' => ['title' => 'Support']],
+            'AuthGroups.matrix' => ['support' => []],
+            'AuthGroups.defaultGroup' => 'user',
+        ]));
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->deleteGroup('support'));
+        $this->expectException(\CodeIgniter\Exceptions\PageNotFoundException::class);
+        $this->controller()->deleteGroup('missing');
+    }
+
+    public function testPermissionDeletionRejectsAssignedPermissionAndUnknownPermission(): void
+    {
+        config('Auth')->DBGroup = 'tests';
+        $this->injectAdministrator();
+        $permissionsTable = config('Auth')->tables['permissions_users'];
+        $this->createEmptyTable($permissionsTable, ['user_id' => 'INT', 'permission' => 'VARCHAR']);
+        db_connect('tests')->table($permissionsTable)->insert(['user_id' => 7, 'permission' => 'reports.view']);
+        Services::injectMock('settings', $this->settingsMock([
+            'AuthGroups.permissions' => ['reports.view' => 'View reports'],
+            'AuthGroups.matrix' => [],
+        ]));
+
+        self::assertInstanceOf(\CodeIgniter\HTTP\RedirectResponse::class, $this->controller()->deletePermission('reports.view'));
+        $this->expectException(\CodeIgniter\Exceptions\PageNotFoundException::class);
+        $this->controller()->deletePermission('missing.permission');
     }
 
     public function testAdministrativeActionsRenderForbiddenPageWithoutAdminPermission(): void

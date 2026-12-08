@@ -1,0 +1,91 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  php:
+    name: PHP ${{ matrix.php }} / SQLite
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: intl, mbstring, sqlite3, mysqli
+          coverage: none
+      - name: Validate Composer package
+        run: composer validate --strict
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run tests
+        run: composer test -- --no-coverage
+
+  database:
+    name: ${{ matrix.database }} integration
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: MySQL 8
+            image: mysql:8.0
+          - database: MariaDB 11
+            image: mariadb:11.4
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: intershield_tests
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      database_tests_hostname: 127.0.0.1
+      database_tests_username: root
+      database_tests_password: root
+      database_tests_database: intershield_tests
+      database_tests_DBDriver: MySQLi
+      database_tests_DBPrefix: db_
+      database_tests_port: 3306
+      database_tests_charset: utf8mb4
+      database_tests_DBCollat: utf8mb4_general_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, mysqli, pdo_mysql
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run tests
+        run: composer test -- --no-coverage
+
+  latest-dependencies:
+    name: Latest compatible dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, sqlite3
+          coverage: none
+      - name: Update to latest compatible dependencies
+        run: composer update --no-interaction --prefer-dist --with-all-dependencies
+      - name: Run tests
+        run: composer test -- --no-coverage

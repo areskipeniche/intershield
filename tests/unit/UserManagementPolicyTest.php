@@ -36,6 +36,21 @@ final class UserManagementPolicyTest extends TestCase
         ));
     }
 
+    public function testAdminManagerPermissionIsRecognizedDirectlyOrThroughWildcardGroup(): void
+    {
+        self::assertTrue(UserManagementPolicy::isAdminManagerAssignment([], ['users.manage-admins'], []));
+        self::assertTrue(UserManagementPolicy::isAdminManagerAssignment(
+            ['operators'],
+            [],
+            ['operators' => ['users.*']],
+        ));
+        self::assertFalse(UserManagementPolicy::isAdminManagerAssignment(
+            ['operators'],
+            [],
+            ['operators' => ['users.create', 'users.edit']],
+        ));
+    }
+
     public function testUserCannotDeactivateTheirOwnActiveAccount(): void
     {
         self::assertFalse(UserManagementPolicy::canDeactivate(12, '12', true));
