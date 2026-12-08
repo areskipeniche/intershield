@@ -56,4 +56,26 @@ final class UserMetadataModelTest extends CIUnitTestCase
         self::assertSame(['office' => 'Rio'], $model->valuesFor(7));
         self::assertSame(['department' => 'Engineering'], $model->valuesFor(8));
     }
+
+    public function testSyncSkipsInvalidKeysAndStoresNonscalarValuesAsNull(): void
+    {
+        $model = model(UserMetadataModel::class);
+        $model->syncFor(7, [
+            'valid.key' => ['not', 'scalar'],
+            '7invalid' => 'ignored',
+            'also invalid!' => 'ignored',
+        ]);
+
+        self::assertSame(['valid.key' => null], $model->valuesFor(7));
+    }
+
+    public function testDeleteIgnoresAnEmptyOrInvalidKeyList(): void
+    {
+        $model = model(UserMetadataModel::class);
+        $model->syncFor(7, ['department' => 'Finance']);
+        $model->deleteFor(7, []);
+        $model->deleteFor(7, ['invalid key']);
+
+        self::assertSame(['department' => 'Finance'], $model->valuesFor(7));
+    }
 }

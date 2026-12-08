@@ -118,6 +118,12 @@ As operações que alteram dados usam requisições POST e o filtro CSRF do Code
 
 ## Histórico de versões
 
+### v1.1.1
+
+- Substitui a saída abrupta do processo no redirecionamento de login por `RedirectException` do CodeIgniter.
+- Adiciona testes para rotas, filtros CSRF, fluxos administrativos, views e migration de metadados.
+- Ajusta o relatório PHPUnit para medir somente o código do pacote em `src/`.
+
 ### v1.1.0
 
 - Protege contra escalada de privilégios ao editar contas administrativas e conceder permissões elevadas.

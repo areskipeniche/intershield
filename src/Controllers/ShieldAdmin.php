@@ -26,8 +26,8 @@ class ShieldAdmin extends Controller
     {
         $user = auth()->user();
         if ($user === null) {
-            redirect()->to(site_url('login'))->with('error', 'Faça login para continuar.')->send();
-            exit;
+            $response = redirect()->to(site_url('login'))->with('error', 'Faça login para continuar.');
+            throw new \CodeIgniter\HTTP\Exceptions\RedirectException($response);
         }
 
         return $user;
